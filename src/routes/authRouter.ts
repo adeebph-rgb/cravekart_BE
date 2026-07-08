@@ -1,0 +1,69 @@
+import express from 'express';
+import { register, login, googleLogin, assignAdminRole, setupFirstAdmin, assignRestaurantOwnerRole, removeRestaurantOwnerRole, removeAdminRole, updateProfile, changePassword, deleteUserAccount, getUsers  } from '../controllers/authController.ts';
+import { verifyToken } from '../middlewares/authMiddleware.ts';
+import { authorize } from '../middlewares/roleMiddleware.ts';
+import { validateRequest } from '../middlewares/payloadValidation.ts'
+import { signupSchema, loginSchema, changePasswordSchema, updateProfileSchema, googleLoginSchema} from '../validation/schemas/index.ts'
+import { refreshAccessToken, logout } from '../controllers/authController.ts';
+const router = express.Router();
+
+router.post('/register',validateRequest(signupSchema), register); 
+router.post('/login', validateRequest(loginSchema), login);     
+router.post('/refresh-token', refreshAccessToken);
+router.post('/logout', verifyToken, logout);
+router.post('/google-login', validateRequest(googleLoginSchema), googleLogin); 
+router.post('/setup-admin', setupFirstAdmin)
+
+router.get('/users', verifyToken, authorize(['admin', 'super_admin']), getUsers);
+
+router.put(
+  '/profile',
+  verifyToken,
+  validateRequest(updateProfileSchema),
+  updateProfile
+);
+
+router.post(
+  '/change-password',
+  validateRequest(changePasswordSchema),
+  verifyToken,
+  changePassword
+);
+
+router.post(
+  '/assign-admin',
+  verifyToken,
+  authorize(['super_admin']), 
+  assignAdminRole
+);
+
+router.post(
+  '/remove-admin',
+  verifyToken,
+  authorize(['super_admin']),
+  removeAdminRole  
+);
+
+
+router.post(
+  '/assign-restaurant-owner',
+  verifyToken,
+  authorize(['admin']), 
+  assignRestaurantOwnerRole
+);
+
+router.post(
+  '/remove-restaurant-owner',
+  verifyToken,
+  authorize(['admin']),  
+  removeRestaurantOwnerRole
+);
+
+router.delete(
+  '/accountdelete',
+  verifyToken,
+  deleteUserAccount
+);
+
+
+export default router;
