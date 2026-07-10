@@ -48,14 +48,14 @@ router.post(
 router.post(
   '/assign-restaurant-owner',
   verifyToken,
-  authorize(['admin']), 
+  authorize(['admin', 'super_admin']), 
   assignRestaurantOwnerRole
 );
 
 router.post(
   '/remove-restaurant-owner',
   verifyToken,
-  authorize(['admin']),  
+  authorize(['admin', 'super_admin']),  
   removeRestaurantOwnerRole
 );
 

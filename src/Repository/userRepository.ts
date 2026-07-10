@@ -6,7 +6,7 @@ import bcrypt from 'bcrypt'
 export const checkSuperAdminExists = async () => {
   try {
     const result = await pool.query(
-      'SELECT id FROM users WHERE role = $1 LIMIT 1',
+      'SELECT id FROM users WHERE role = $1 AND is_active = TRUE LIMIT 1',
       ['super_admin']
     );
     return result.rows.length > 0;
@@ -252,7 +252,18 @@ export const changePassword = async (userId: number, newPassword: string) => {
 export const getAllUsers = async () => {
   try {
     const result = await pool.query(
-      'SELECT id, username, email, role, first_name, last_name, created_at FROM users WHERE is_active = TRUE ORDER BY id ASC'
+      `SELECT 
+        u.id, u.username, u.email, u.role, u.first_name, u.last_name, u.created_at,
+        COALESCE(
+          (SELECT json_agg(json_build_object('id', r.id, 'name', r.name))
+           FROM restaurant_owners ro
+           JOIN restaurants r ON ro.restaurant_id = r.id
+           WHERE ro.user_id = u.id AND ro.is_active = TRUE),
+          '[]'::json
+        ) as owned_restaurants
+      FROM users u
+      WHERE u.is_active = TRUE
+      ORDER BY u.id ASC`
     );
     return result.rows;
   } catch (error) {

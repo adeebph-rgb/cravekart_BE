@@ -12,6 +12,7 @@ import {
   assignRestaurantOwner,  
   getUserById,
   removeRestaurantOwner,
+  getRestaurantsByOwner,
   updateUser,
   deleteUser,
   changePassword as changePasswordDB,   
@@ -151,12 +152,14 @@ export const login = async (req: Request, res: Response) => {
           accessToken,      
           refreshToken,     
           user: {
-          id: user.id,
-          username: user.username,
-          email: user.email,
-          role: user.role,
-          sessionId: sessionId
-        }
+            id: user.id,
+            username: user.username,
+            email: user.email,
+            first_name: user.first_name,
+            last_name: user.last_name,
+            role: user.role,
+            sessionId: sessionId
+          }
         });
       } catch (error) {
         console.error('Login error:', error);
@@ -280,11 +283,11 @@ export const assignAdminRole = async (req: AuthRequest, res: Response) => {
             errir: 'userId not found'
         })
     }
-    if(user.role ==='restaurant_owner'){
-        return res.status(400).json({ 
-            error: 'The user is a restaurant owner.' 
-      });
-    }
+    // if(user.role ==='restaurant_owner'){
+    //     return res.status(400).json({ 
+    //         error: 'The user is a restaurant owner.' 
+    //   });
+    // }
 
     if(user.role ==='super_admin'){
         return res.status(400).json({
@@ -381,10 +384,8 @@ export const removeRestaurantOwnerRole = async (req: AuthRequest, res: Response)
   try {
     const { userId, restaurantId } = req.body;
 
-    if (!userId || !restaurantId) {
-      return res.status(400).json({ 
-        error: 'userId and restaurantId required' 
-      });
+    if (!userId) {
+      return res.status(400).json({ error: 'userId required' });
     }
 
     const user = await getUserById(userId);  
@@ -398,13 +399,25 @@ export const removeRestaurantOwnerRole = async (req: AuthRequest, res: Response)
       });
     }
 
-    
-    const removed = await removeRestaurantOwner(userId, restaurantId);
+    if (restaurantId) {
+      const removed = await removeRestaurantOwner(userId, restaurantId);
+      if (removed === 0) {
+        return res.status(404).json({ 
+          error: 'Restaurant ownership not found' 
+        });
+      }
 
-    if (removed === 0) {
-      return res.status(404).json({ 
-        error: 'Restaurant ownership not found' 
-      });
+      const activeRestaurants = await getRestaurantsByOwner(userId);
+      if (activeRestaurants.length === 0) {
+        await updateUserRole(userId, 'user');
+      }
+    } else {
+      // Demote completely: deactivate all ownerships and change role to 'user'
+      await pool.query(
+        'UPDATE restaurant_owners SET is_active = FALSE WHERE user_id = $1',
+        [userId]
+      );
+      await updateUserRole(userId, 'user');
     }
 
     res.json({ 
