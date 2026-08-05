@@ -39,7 +39,7 @@ router.post(
 router.delete(
   '/:restaurantId',
   verifyToken,
-  authorize(['admin']),
+  authorize(['admin','super_admin']),
   deleteRestaurant
 );   
              

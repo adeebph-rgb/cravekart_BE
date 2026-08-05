@@ -97,7 +97,7 @@ export const createOrUpdateGoogleUser = async (googleUser: any) =>{
 }
 
 export const updateUserRole = async (userId: number, newRole: string)=>{
-    const validRoles = ['user', 'restaurant_owner', 'admin', 'super_admin'];
+    const validRoles = ['user', 'restaurant_owner', 'admin', 'super_admin', 'delivery_partner'];
 
     if(!validRoles.includes(newRole)){
         throw new Error(`Invalid role. Must be one of: ${validRoles.join(',')}`);
@@ -165,6 +165,7 @@ export const removeRestaurantOwner = async (userId: number, restaurantId: number
 };
 
 export const updateUser = async (userId: number, updates:{
+    username?: string;
     first_name?: string;
     last_name?: string;
     email?:string;
@@ -176,6 +177,10 @@ export const updateUser = async (userId: number, updates:{
         const values=[];
         let paramCount=1;
 
+        if(updates.username !== undefined){
+            setClauses.push(`username = $${paramCount++}`);
+            values.push(updates.username);
+        }
         if(updates.first_name !==undefined){
             setClauses.push(`first_name = $${paramCount++}`);
             values.push(updates.first_name)

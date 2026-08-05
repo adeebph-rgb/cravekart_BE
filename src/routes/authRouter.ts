@@ -1,10 +1,9 @@
 import express from 'express';
-import { register, login, googleLogin, assignAdminRole, setupFirstAdmin, assignRestaurantOwnerRole, removeRestaurantOwnerRole, removeAdminRole, updateProfile, changePassword, deleteUserAccount, getUsers  } from '../controllers/authController.ts';
+import { register, login, googleLogin, assignAdminRole, setupFirstAdmin, assignRestaurantOwnerRole, removeRestaurantOwnerRole, removeAdminRole, updateProfile, changePassword, deleteUserAccount, getUsers, refreshAccessToken, logout, assignDeliveryPartnerRole, removeDeliveryPartnerRole } from '../controllers/authController.ts';
 import { verifyToken } from '../middlewares/authMiddleware.ts';
 import { authorize } from '../middlewares/roleMiddleware.ts';
 import { validateRequest } from '../middlewares/payloadValidation.ts'
 import { signupSchema, loginSchema, changePasswordSchema, updateProfileSchema, googleLoginSchema} from '../validation/schemas/index.ts'
-import { refreshAccessToken, logout } from '../controllers/authController.ts';
 const router = express.Router();
 
 router.post('/register',validateRequest(signupSchema), register); 
@@ -57,6 +56,19 @@ router.post(
   verifyToken,
   authorize(['admin', 'super_admin']),  
   removeRestaurantOwnerRole
+);
+
+router.post(
+  '/assign-delivery-partner',
+  verifyToken,
+  authorize(['admin', 'super_admin']),
+  assignDeliveryPartnerRole
+);
+router.post(
+  '/remove-delivery-partner',
+  verifyToken,
+  authorize(['admin', 'super_admin']),
+  removeDeliveryPartnerRole
 );
 
 router.delete(

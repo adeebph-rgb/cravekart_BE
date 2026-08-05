@@ -118,7 +118,10 @@ export const login = async (req: Request, res: Response) => {
     try{
         const { username, password } = req.body;
  
-        const user = await getUserByUsername(username);
+        let user = await getUserByUsername(username);
+        if (!user) {
+            user = await getUserByEmail(username);
+        }
 
         if(!user){
             return res.status(401).json({
@@ -412,7 +415,6 @@ export const removeRestaurantOwnerRole = async (req: AuthRequest, res: Response)
         await updateUserRole(userId, 'user');
       }
     } else {
-      // Demote completely: deactivate all ownerships and change role to 'user'
       await pool.query(
         'UPDATE restaurant_owners SET is_active = FALSE WHERE user_id = $1',
         [userId]
@@ -465,14 +467,20 @@ export const updateProfile = async (req: AuthRequest, res: Response) => {
     }
 
     const userId = req.user.id;  
-    const { first_name, last_name, email, avatar_url, phone } = req.body;
+    const { username, first_name, last_name, email, avatar_url, phone } = req.body;
 
-    if (!first_name && !last_name && !email && !avatar_url && !phone) {
+    if (!username && !first_name && !last_name && !email && !avatar_url && !phone) {
       return res.status(400).json({ 
         error: 'At least one field required to update' 
       });
     }
 
+    if (username) {
+      const existingUser = await getUserByUsername(username);
+      if (existingUser && existingUser.id !== userId) {
+        return res.status(409).json({ error: 'Username already in use' });
+      }
+    }
     
     if (email) {
       const existingUser = await getUserByEmail(email);
@@ -482,6 +490,7 @@ export const updateProfile = async (req: AuthRequest, res: Response) => {
     }
 
     const updates: any = {};
+    if (username) updates.username = username.trim();
     if (first_name) updates.first_name = first_name.trim();
     if (last_name) updates.last_name = last_name.trim();
     if (email) updates.email = email.trim();
@@ -597,3 +606,63 @@ export const getUsers = async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Failed to retrieve users' });
   }
 };
+
+export const assignDeliveryPartnerRole = async (req: AuthRequest, res: Response) => {
+  try {
+    const { userId } = req.body;
+    if (!userId) {
+      return res.status(400).json({ error: 'userId required' });
+    }
+    const user = await getUserById(userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    if (user.role === 'admin' || user.role === 'super_admin' || user.role ==='restaurant_owner') {
+      return res.status(400).json({
+        error: `Cannot change ${user.role} role to delivery_partner`
+      });
+    }
+    if (user.role === 'delivery_partner') {
+      return res.status(400).json({ error: 'User is already a delivery partner' });
+    }
+    const updatedUser = await updateUserRole(userId, 'delivery_partner');
+    res.json({
+      message: 'Delivery partner role assigned successfully',
+      user: updatedUser
+    });
+  } catch (error) {
+    console.error('Assign delivery partner error:', error);
+    res.status(500).json({ error: String(error) });
+  }
+};
+
+export const removeDeliveryPartnerRole = async (req: AuthRequest, res: Response) =>{
+  try{
+    const { userId } =req.body;
+
+    if(!userId){
+      return res.status(400).json({error: 'userId required'});
+    }
+
+    const user = await getUserById(userId);
+
+    if(!user){
+      return res.status(404).json({error: 'User not found'})
+    }
+
+    if(user.role !== 'delivery_partner'){
+      return res.status(400).json({error: `User is not a delivery partner. Current role: ${user.role}`});
+    }
+
+    const updateUser = await updateUserRole(userId, 'user');
+
+    res.json({
+      message:' Delivery partner role removed successfully',
+      user: updateUser
+    });
+  }catch(error){
+    console.error('Remove delivery partner error:',error);
+    res.status(500).json({error: String(error)});
+    
+  }
+}
