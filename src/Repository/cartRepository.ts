@@ -6,7 +6,7 @@ export const addToCart = async (userId: number, menuItemId: number, restaurantId
             `INSERT INTO cart_items (user_id, menu_item_id, restaurant_id, quantity, price)
             VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT (user_id, menu_item_id, restaurant_id)
-            DO UPDATE SET quantity = cart_items.quantity + $4, updated_at = CURRENT_TIMESTAMP
+            DO UPDATE SET quantity = cart_items.quantity + $4, price = $5, updated_at = CURRENT_TIMESTAMP
             RETURNING *`,
             [userId, menuItemId, restaurantId, quantity, price]
 
@@ -24,7 +24,7 @@ export const getCartItems = async (userId:number)=>{
         const result = await pool.query(
             `SELECT ci.id, ci.user_id, ci.menu_item_id, ci.restaurant_id,
             ci.quantity, ci.price,
-            mi.name as item_name, mi.description,mi.veg,
+            mi.name as item_name, mi.description, mi.veg, mi.is_available,
             r.id as restaurant_id_detail, r.name as restaurant_name, r.address as restaurant_address,
             (ci.quantity * ci.price) as subtotal,
             ci.created_at, ci.updated_at

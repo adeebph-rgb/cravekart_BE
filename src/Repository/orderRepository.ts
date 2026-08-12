@@ -15,23 +15,22 @@ export const createOrder = async (
   address: string,
   totalPrice: number,
   paymentId: string,
-  paymentStatus: string,
-  items: OrderItemInput[]
+  items: OrderItemInput[],
+  phoneNumber?: string
 ) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
-    // Derive a single restaurant_id (first item's restaurant) for the order row
     const restaurantId = items[0]?.restaurant_id ?? null;
     const itemsCount = items.reduce((sum, i) => sum + i.quantity, 0);
 
     const orderResult = await client.query(
       `INSERT INTO orders
-        (user_id, restaurant_id, customer_name, items_count, total_price, address, payment_id, payment_status, status)
+        (user_id, restaurant_id, customer_name, items_count, total_price, address, payment_id, phone_number, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'preparing')
        RETURNING *`,
-      [userId, restaurantId, customerName, itemsCount, totalPrice, address, paymentId, paymentStatus]
+      [userId, restaurantId, customerName, itemsCount, totalPrice, address, paymentId, phoneNumber || null]
     );
 
     const order = orderResult.rows[0];
@@ -43,6 +42,13 @@ export const createOrder = async (
           (order_id, menu_item_id, restaurant_id, restaurant_name, name, price, quantity)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [order.id, item.menu_item_id, item.restaurant_id, item.restaurant_name, item.name, item.price, item.quantity]
+      );
+    }
+
+    if (userId && phoneNumber) {
+      await client.query(
+        `UPDATE users SET phone_number = $1 WHERE id = $2 AND (phone_number IS NULL OR phone_number = '')`,
+        [phoneNumber, userId]
       );
     }
 
@@ -58,7 +64,11 @@ export const createOrder = async (
 
 export const getUserOrders = async (userId: number) => {
   const ordersResult = await pool.query(
-    `SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC`,
+    `SELECT o.*, r.name as restaurant_name
+     FROM orders o
+     LEFT JOIN restaurants r ON o.restaurant_id = r.id
+     WHERE o.user_id = $1
+     ORDER BY o.created_at DESC`,
     [userId]
   );
   const orders = ordersResult.rows;
@@ -75,17 +85,18 @@ export const getUserOrders = async (userId: number) => {
 };
 
 
-export const getAvailableOrders = async ()=>{
+export const getAvailableOrders = async () => {
   const ordersResult = await pool.query(
-    `SELECT o.*, u.username as customer_username
+    `SELECT o.*, COALESCE(o.phone_number, u.phone_number) as phone_number, u.username as customer_username, r.name as restaurant_name
      FROM orders o
      LEFT JOIN users u ON o.user_id = u.id
+     LEFT JOIN restaurants r ON o.restaurant_id = r.id
      WHERE o.status = 'ready_to_deliver' AND o.delivery_partner_id IS NULL
      ORDER BY o.created_at ASC`
   );
   const orders = ordersResult.rows;
 
-  for (const order of orders){
+  for (const order of orders) {
     const itemsResult = await pool.query(
       `SELECT * FROM order_items WHERE order_id = $1 ORDER BY id ASC`,
       [order.id]
@@ -110,11 +121,12 @@ export const pickOrder = async (orderId: number, deliveryPartnerId: number) => {
   return result.rows[0] || null;
 };
 
-export const getMyDeliveries = async (deliveryPartnerId: number)=>{
+export const getMyDeliveries = async (deliveryPartnerId: number) => {
   const ordersResult = await pool.query(
-    `SELECT o.*, u.username as customer_username
+    `SELECT o.*, COALESCE(o.phone_number, u.phone_number) as phone_number, u.username as customer_username, r.name as restaurant_name
      FROM orders o
      LEFT JOIN users u ON o.user_id = u.id
+     LEFT JOIN restaurants r ON o.restaurant_id = r.id
      WHERE o.delivery_partner_id = $1
      ORDER BY o.picked_at DESC`,
     [deliveryPartnerId]

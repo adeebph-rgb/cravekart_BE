@@ -26,11 +26,14 @@ export const signupSchema = z.object({
 
     last_name:z.string()
     .trim()
-    .min(2, 'Last name must be min 2 characters')
+    .min(1, 'Last name must be min 1 characters')
     .max(30, 'Last name must be max 30 characters')
 }).refine(
     (data) => /[A-Z]/.test(data.password) && /[0-9]/.test(data.password) && /[!@#$%^&*(),.?":{}|<>]/.test(data.password),
-    { message:'Password must contain at least one uppercase letter, one number, and one special character', path:['password']}
+    { 
+        message: 'Password must contain at least one uppercase letter, one number, and one special character',
+        path: ['password']
+    }
 )
 
 

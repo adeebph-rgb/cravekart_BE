@@ -40,6 +40,7 @@ export const verifyAccessToken = (token: string) => {
   try {
     return jwt.verify(token, ACCESS_TOKEN_SECRET);
   } catch (error) {
+    console.error('Error verifying access token:', error);
     return null;
   }
 };

@@ -10,10 +10,13 @@ export const getRestaurantId = async (restaurantName: string) =>{
 
 export const getMenuItem = async (restaurantId: number) =>{
     const result = await pool.query(
-        'SELECT * FROM menu_items WHERE restaurant_id = $1',
+        'SELECT * FROM menu_items WHERE restaurant_id = $1 ORDER BY id ASC',
         [restaurantId]
     );
-    return result.rows
+    return result.rows.map(row => ({
+        ...row,
+        discount: Number(row.discount || 0)
+    }));
 }
 
 export const saveMenuItems = async(restaurantId: number, items: any[]) =>{
@@ -31,10 +34,11 @@ export const createMenuItem = async (restaurantId: number, item: {
   price: number;
   description?: string;
   veg: boolean;
+  discount?: number;
 }) => {
   const result = await pool.query(
-    'INSERT INTO menu_items (restaurant_id, name, price, description, veg) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-    [restaurantId, item.name, item.price, item.description || '', item.veg]
+    'INSERT INTO menu_items (restaurant_id, name, price, description, veg, discount) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+    [restaurantId, item.name, item.price, item.description || '', item.veg, item.discount || 0]
   );
   return result.rows[0];
 }
@@ -70,6 +74,8 @@ export const updateMenuItem = async (itemId: number, updates: {
   price?: number;
   description?: string;
   veg?: boolean;
+  is_available?: boolean;
+  discount?: number;
 }) => {
   try {
     const setClauses = [];
@@ -100,6 +106,18 @@ export const updateMenuItem = async (itemId: number, updates: {
       paramCount++;
     }
 
+    if (updates.is_available !== undefined) {
+      setClauses.push(`is_available = $${paramCount}`);
+      values.push(updates.is_available);
+      paramCount++;
+    }
+
+    if (updates.discount !== undefined) {
+      setClauses.push(`discount = $${paramCount}`);
+      values.push(updates.discount);
+      paramCount++;
+    }
+
     if (setClauses.length === 0) {
       throw new Error('No fields to update');
     }
@@ -122,4 +140,124 @@ export const updateMenuItem = async (itemId: number, updates: {
     console.error('Database error updating menu item:', error);
     throw error;
   }
+};
+
+
+export const bulkUpdateDiscount = async (restaurantId: number, discount: number) => {
+  const result = await pool.query(
+    'UPDATE menu_items SET discount = $1 WHERE restaurant_id = $2 RETURNING *',
+    [discount, restaurantId]
+  );
+  return result.rows;
+};
+
+import { AISearchIntent } from '../services/menuServices';
+
+export const searchMenuItemsWithAIFilters = async (
+  intent: AISearchIntent,
+  restaurantNameFilter?: string
+) => {
+  let conditions: string[] = [];
+  let params: any[] = [];
+  let paramIdx = 1;
+
+  const targetRestaurant = restaurantNameFilter || intent.restaurantName;
+
+  if (targetRestaurant) {
+    params.push(`%${targetRestaurant}%`);
+    conditions.push(`r.name ILIKE $${paramIdx++}`);
+  } else if (intent.keywords && intent.keywords.length > 0) {
+    const keywordConditions = intent.keywords.map(kw => {
+      params.push(`%${kw}%`);
+      const p = paramIdx++;
+      return `(m.name ILIKE $${p} OR m.description ILIKE $${p} OR r.name ILIKE $${p})`;
+    });
+    conditions.push(`(${keywordConditions.join(' OR ')})`);
+  }
+
+  if (intent.veg !== null) {
+    params.push(intent.veg);
+    conditions.push(`m.veg = $${paramIdx++}`);
+  }
+
+  if (intent.maxPrice !== null && intent.maxPrice > 0) {
+    params.push(intent.maxPrice);
+    conditions.push(`m.price <= $${paramIdx++}`);
+  }
+
+  conditions.push(`(m.is_available = TRUE OR m.is_available IS NULL)`);
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const sql = `
+    SELECT 
+      m.id as item_id,
+      m.name as item_name,
+      m.price,
+      m.description,
+      m.veg,
+      m.discount,
+      m.is_available,
+      r.id as restaurant_id,
+      r.name as restaurant_name,
+      r.photo_url,
+      r.rating,
+      r.address
+    FROM menu_items m
+    JOIN restaurants r ON m.restaurant_id = r.id
+    ${whereClause}
+    ORDER BY m.price ASC;
+  `;
+
+  const result = await pool.query(sql, params);
+  const rows = result.rows;
+
+  // Group items by restaurant for easy rendering on RestaurantsPage
+  const restaurantMap = new Map<number, any>();
+  const allItems: any[] = [];
+
+  for (const row of rows) {
+    const item = {
+      id: row.item_id,
+      name: row.item_name,
+      price: Number(row.price),
+      description: row.description,
+      veg: row.veg,
+      discount: Number(row.discount || 0),
+      is_available: row.is_available,
+      restaurant_id: row.restaurant_id,
+      restaurant_name: row.restaurant_name
+    };
+
+    if (!restaurantMap.has(row.restaurant_id)) {
+      restaurantMap.set(row.restaurant_id, {
+        id: row.restaurant_id,
+        name: row.restaurant_name,
+        photo_url: row.photo_url,
+        rating: row.rating,
+        address: row.address,
+        matchedItems: []
+      });
+    }
+
+    const isDishMatch = intent.keywords && intent.keywords.length > 0
+      ? intent.keywords.some(kw => {
+          const k = kw.toLowerCase().trim();
+          return k.length > 1 && (
+            row.item_name.toLowerCase().includes(k) ||
+            (row.description && String(row.description).toLowerCase().includes(k))
+          );
+        })
+      : true;
+
+    if (isDishMatch) {
+      allItems.push(item);
+      restaurantMap.get(row.restaurant_id).matchedItems.push(item);
+    }
+  }
+
+  return {
+    restaurants: Array.from(restaurantMap.values()),
+    items: allItems
+  };
 };

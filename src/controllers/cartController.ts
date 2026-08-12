@@ -46,12 +46,17 @@ export const addToCart = async (req: AuthRequest, res: Response)=>{
                 error: 'Menu item does not belong to this restaurant' 
             });
         }
+        const discountVal = Number(menuItem.discount || 0);
+        const effectivePrice = discountVal > 0
+            ? Math.round(Number(menuItem.price) * (1 - discountVal / 100))
+            : Number(menuItem.price);
+
         const cartItem = await addToCartDB(
             req.user.id,
             menuItemId,
             restaurantId,
             quantity,
-            menuItem.price
+            effectivePrice
         );
         res.status(201).json({
             message: 'Item added to cart successfully',

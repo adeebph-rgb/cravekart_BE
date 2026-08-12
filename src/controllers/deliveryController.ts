@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middlewares/authMiddleware';
 import { getAvailableOrders, pickOrder, getMyDeliveries, markOrderDelivered } from '../Repository/orderRepository';
-
+import { broadcastOrderEvent } from '../services/sseService';
 
 export const getAvailable = async (req: AuthRequest, res: Response)=>{
     try{
@@ -32,6 +32,7 @@ export const pickUpOrder = async (req: AuthRequest, res: Response) => {
         error: 'Order is no longer available. It may have already been picked up.'
       });
     }
+    broadcastOrderEvent({ type: 'ORDER_STATUS_UPDATED', order });
     res.json({ message: 'Order picked up successfully', order });
   } catch (error) {
     console.error('Pick order error:', error);
@@ -69,6 +70,7 @@ export const deliverOrder = async (req: AuthRequest, res: Response) => {
         error: 'Cannot mark this order as delivered. Either it does not belong to you, or it is not in the correct state.'
       });
     }
+    broadcastOrderEvent({ type: 'ORDER_STATUS_UPDATED', order });
     
     res.json({ message: 'Order marked as delivered', order });
   } catch (error) {
